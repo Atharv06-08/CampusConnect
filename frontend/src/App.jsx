@@ -38,7 +38,11 @@ function App() {
     const query = search.trim().toLowerCase();
     return query ? source.filter((event) => event.title.toLowerCase().includes(query)) : source;
   }, [events, ownEvents, role, search]);
-  const registeredIds = useMemo(() => new Set(registrations.map((item) => item.event_id)), [registrations]);
+  const activeRegistrations = useMemo(
+    () => role === "student" ? registrations.filter((item) => item.user_id === userId) : [],
+    [registrations, role, userId],
+  );
+  const registeredIds = useMemo(() => new Set(activeRegistrations.map((item) => item.event_id)), [activeRegistrations]);
 
   const refresh = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -123,7 +127,12 @@ function App() {
       await refresh(true);
       setNotice(successMessage);
     } catch (requestError) {
-      setError(requestError.message || "That action could not be completed.");
+      if (requestError.message === "REGISTRATION_NOT_FOUND") {
+        await refresh(true);
+        setNotice("That registration was already removed. Your list is up to date.");
+      } else {
+        setError(requestError.message || "That action could not be completed.");
+      }
     } finally {
       setSaving(false);
     }
@@ -168,7 +177,7 @@ function App() {
           {navItems.map(({ id, label, icon: Icon }) => (
             <button className={"nav-item " + (page === id ? "active" : "")} key={id} onClick={() => setPage(id)}>
               <Icon size={18} />{label}
-              {id === "registrations" && registrations.length > 0 && <span className="nav-count">{registrations.length}</span>}
+              {id === "registrations" && activeRegistrations.length > 0 && <span className="nav-count">{activeRegistrations.length}</span>}
             </button>
           ))}
         </nav>
@@ -220,23 +229,23 @@ function App() {
 
           <div className="stats-grid">
             <StatCard label={role === "organizer" ? "Your events" : "Campus events"} value={currentEvents.length} icon={CalendarDays} tone="navy" detail="Live from your campus" />
-            <StatCard label={role === "organizer" ? "Total applicants" : "Your registrations"} value={role === "organizer" ? ownEvents.reduce((sum, event) => sum + (event.registered_count || 0), 0) : registrations.length} icon={Users} tone="violet" detail={role === "organizer" ? "Across your events" : "Saved to your plans"} />
+            <StatCard label={role === "organizer" ? "Total applicants" : "Your registrations"} value={role === "organizer" ? ownEvents.reduce((sum, event) => sum + (event.registered_count || 0), 0) : activeRegistrations.length} icon={Users} tone="violet" detail={role === "organizer" ? "Across your events" : "Saved to your plans"} />
             <StatCard label={role === "organizer" ? "Seats available" : "Open seats"} value={availableSeats} icon={TicketCheck} tone="cyan" detail="Capacity updates automatically" />
           </div>
 
           {page === "registrations" && role === "student" ? (
             <section className="section-block">
               <SectionHeading title="Your upcoming plans" description="Events you have registered for." />
-              {loading ? <LoadingState /> : registrations.length === 0 ? <EmptyState icon={TicketCheck} title="Nothing on your calendar yet" text="Browse events and register to save your spot." action="Explore events" onAction={() => setPage("events")} /> : (
+              {loading ? <LoadingState /> : activeRegistrations.length === 0 ? <EmptyState icon={TicketCheck} title="Nothing on your calendar yet" text="Browse events and register to save your spot." action="Explore events" onAction={() => setPage("events")} /> : (
                 <div className="registration-list">
-                  {registrations.map((registration) => {
+                  {activeRegistrations.map((registration) => {
                     const event = registration.events || events.find((item) => item.id === registration.event_id);
                     if (!event) return null;
                     return <div className="registration-row" key={registration.id}>
                       <div className="date-tile"><CalendarDays size={18} /><span>EVENT</span></div>
                       <div className="registration-info"><h3>{event.title}</h3><span>Registration saved · {registration.created_at ? new Date(registration.created_at).toLocaleDateString() : "Recently"}</span></div>
                       <StatusBadge status={event.status} />
-                      <button className="button button-quiet danger-text" disabled={saving} onClick={() => runAction(() => api.deregister(userId, event.id), "Registration removed.")}><X size={15} />Cancel registration</button>
+                      <button className="button button-quiet danger-text" disabled={saving} onClick={() => runAction(() => api.deregister(registration.user_id, registration.event_id), "Registration removed.")}><X size={15} />Cancel registration</button>
                     </div>;
                   })}
                 </div>

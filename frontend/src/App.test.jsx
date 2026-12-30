@@ -84,6 +84,35 @@ describe("CampusConnect workflows", () => {
     await waitFor(() => expect(apiMock.deregister).toHaveBeenCalledWith("student-1", "event-1"));
   });
 
+  it("hides stale registration rows after switching the active student", async () => {
+    const otherStudent = { id: "student-2", email: "sam@campus.edu", role: "attendee" };
+    apiMock.users.mockResolvedValue([student, otherStudent, organizer]);
+    registrations = [{ id: "reg-1", user_id: "student-1", event_id: "event-1", events: eventOne }];
+    render(<App />);
+    await screen.findByText("Design Social");
+    fireEvent.click(await screen.findByRole("button", { name: /my registrations/i }));
+    expect(await screen.findByText("Your upcoming plans")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /cancel registration/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Active user" }), { target: { value: "student-2" } });
+    await waitFor(() => expect(screen.queryByRole("button", { name: /cancel registration/i })).not.toBeInTheDocument());
+    expect(await screen.findByRole("button", { name: /register now/i })).toBeInTheDocument();
+  });
+
+  it("refreshes the UI when a registration was already removed", async () => {
+    registrations = [{ id: "reg-1", user_id: "student-1", event_id: "event-1", events: eventOne }];
+    apiMock.deregister.mockImplementation(async () => {
+      registrations = [];
+      throw new Error("REGISTRATION_NOT_FOUND");
+    });
+    render(<App />);
+    await screen.findByText("Design Social");
+    fireEvent.click(screen.getByRole("button", { name: /my registrations/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /cancel registration/i }));
+    expect(await screen.findByText("That registration was already removed. Your list is up to date.")).toBeInTheDocument();
+    expect(screen.queryByText("REGISTRATION_NOT_FOUND")).not.toBeInTheDocument();
+  });
+
   it("blocks full and closed events in the student interface", async () => {
     events = [
       { ...eventOne, id: "full-event", title: "Full Workshop", capacity: 2, registered_count: 2, seats_remaining: 0 },
